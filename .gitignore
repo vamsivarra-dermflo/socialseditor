@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+
+# Local working data: downloaded takes, transcripts, rendered videos
+workspace/
+
+# Google OAuth secrets
+.secrets/
+client_secret*.json
+credentials.json
+token.json
