@@ -39,6 +39,9 @@ def _add_edit_options(p: argparse.ArgumentParser) -> None:
     g.add_argument("--caption-size", type=int, default=82)
     g.add_argument("--caption-words", type=int, default=3, help="max words on screen at once")
     g.add_argument("--nvenc", action="store_true", help="encode on the NVIDIA GPU (faster)")
+    g.add_argument("--style", type=Path, default=Path("style.toml"),
+                   help="style guide settings (default: style.toml in the current folder; a style.toml "
+                        "in the takes folder overrides it). See STYLE.md")
     g = p.add_argument_group("transcription")
     g.add_argument("--model", help="Whisper model (default large-v3-turbo on GPU, small.en on CPU)")
     g.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
@@ -62,6 +65,7 @@ def _settings(a: argparse.Namespace) -> EditSettings:
         language=None if a.language == "auto" else a.language,
         vocab=[w.strip() for w in a.vocab.split(",") if w.strip()],
         caption_fixes=parse_fixes(a.fix),
+        style_files=[a.style.resolve()],
     )
 
 

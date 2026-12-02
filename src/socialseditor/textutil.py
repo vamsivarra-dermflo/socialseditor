@@ -28,13 +28,13 @@ def tokens(text: str) -> list[str]:
     return out
 
 
-def _same_word(x: str, y: str) -> bool:
+def _same_word(x: str, y: str, threshold: float = 0.8) -> bool:
     """Exact, or a spelling variant Whisper produced for the same word (tretinone/tretinoin)."""
     if x == y:
         return True
     if min(len(x), len(y)) < 5:
         return False
-    return SequenceMatcher(None, x, y, autojunk=False).ratio() >= 0.8
+    return SequenceMatcher(None, x, y, autojunk=False).ratio() >= threshold
 
 
 def _unify(a: list[str], b: list[str]) -> list[str]:

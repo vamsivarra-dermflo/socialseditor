@@ -11,7 +11,9 @@ What it does to a folder of takes:
 3. **Picks the best take** of each sentence: completeness, clarity, filler words, stutters/restarts, hesitation; later takes win ties.
 4. **Cuts it tight**: trims dead air before/after each sentence (using the actual audio, not just Whisper's timings), jump-cuts pauses longer than 0.4s, and cuts out "um/uh" and false starts ("So the — so the reason is…").
 5. **Renders** 1080×1920 H.264/AAC MP4s at 30fps, loudness-normalized to -14 LUFS, with word-by-word burned-in captions positioned clear of each app's buttons.
-6. **Explains itself** in `report.md` (which take was used for each sentence and why) and `plan.json` (edit it to override).
+6. **Applies the style guide** ([STYLE.md](STYLE.md)): centred framing with punch-in zooms, a hook title, your
+   name card, numbered list labels, and image popups for key terms. Tune it in `style.toml`.
+7. **Explains itself** in `report.md` (which take was used for each sentence and why) and `plan.json` (edit it to override).
 
 ## Setup (Windows)
 

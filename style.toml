@@ -1,0 +1,6 @@
+# Personal style defaults for every video. A style.toml in a takes folder overrides these
+# for that video. Every setting and what it's for: see STYLE.md.
+
+[branding]
+name = "Vamsi Varra, MD"
+title = "Board-certified dermatologist"

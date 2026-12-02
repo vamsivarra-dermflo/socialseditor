@@ -9,12 +9,15 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .captions import CaptionStyle, TimedWord, build_ass
+from .captions import CaptionStyle, build_ass
 from .choose import Plan, analyze, build_plan, chosen_files, overlap_drops, plan_report, resolve
 from .cuts import CutSettings, load_audio, plan_segments
+from .framing import Face, base_zooms, detect_face
+from .layout import build_timeline
 from .media import list_videos
 from .platforms import Platform
-from .render import Clip, quantize, render
+from .render import render
+from .style import load_style
 from .textutil import split_script
 from .transcribe import Transcriber, Transcript, transcribe_cached
 
@@ -36,6 +39,7 @@ class EditSettings:
     language: str | None = "en"
     vocab: list[str] = field(default_factory=list)  # words Whisper should spell exactly
     caption_fixes: dict[str, str] = field(default_factory=dict)  # wrong word -> right word, captions only
+    style_files: list[Path] = field(default_factory=list)  # style.toml files, later ones win
 
 
 class LazyTranscriber:
@@ -166,38 +170,81 @@ def edit_project(
         report += "\n\n## Repeated lines removed\n\n" + "\n".join(f"- {n}" for n in overlap_notes) + "\n"
     (out_dir / "report.md").write_text(report, encoding="utf-8")
 
+    # Which plan sentence each file belongs to (a pickup shares its sentence).
+    sentence_of = [s.index for s in plan.sentences if s.chosen for _ in ([s.chosen] + [s.pickup] * bool(s.pickup))]
+
     # Source-time segments for each chosen take.
     pieces: list[tuple[int, Path, list]] = []
-    for si, ((fname, src, tr), (overlap, _)) in enumerate(zip(chosen, overlaps)):
+    for si, ((fname, src, tr), (overlap, _)) in zip(sentence_of, zip(chosen, overlaps)):
         audio = load_audio(src) if settings.cuts.refine_with_audio else None
         drop = (analyze(tr).drop if settings.cuts.cut_restarts else set()) | overlap
         segs = plan_segments(tr, audio, settings.cuts, drop)
         if segs:
             pieces.append((si, src, segs))
 
+    style = load_style(*settings.style_files, takes_dir / "style.toml")
+    faces: dict[Path, Face] = {}
+    if style.framing.enabled:
+        for src in dict.fromkeys(src for _, src, _ in pieces):
+            segs = [seg for _, s, ss in pieces if s == src for seg in ss]
+            face = detect_face(src, [(g.start + g.end) / 2 for g in segs][:5])
+            if face:
+                faces[src] = face
+            else:
+                log.info("  no face found in %s; using a centre crop", src.name)
+
     outputs = []
+    report_extra: list[str] = []
     for platform in settings.platforms:
-        clips: list[Clip] = []
-        words: list[TimedWord] = []
-        t = 0.0
-        for si, src, segs in pieces:
-            for seg in segs:
-                d = quantize(seg.duration, platform.fps)
-                clips.append(Clip(src, seg.start, d))
-                for w in seg.words:
-                    ws = min(max(t + w.start - seg.start, t), t + d)
-                    we = min(max(t + w.end - seg.start, ws), t + d)
-                    words.append(TimedWord(apply_fix(w.text, fixes), ws, we, si))
-                t += d
-        if t > platform.max_seconds:
-            log.warning("  %s: %.1fs is over the %ds limit for %s", platform.key, t, platform.max_seconds,
-                        platform.name)
-        ass = build_ass(words, platform, settings.caption_style) if settings.captions else None
-        out = out_dir / f"{name}_{platform.key}.mp4"
-        log.info("  rendering %s (%.1fs, %d cuts) -> %s", platform.name, t, len(clips), out.name)
+        zooms = base_zooms(faces, platform.width, platform.height, style.framing)
         work = work_root / platform.key
-        render(clips, platform, out, work, ass, settings.font_file, settings.encoder)
+        tl = build_timeline(pieces, platform, style, settings.cuts, faces, zooms, vocab,
+                            lambda w: apply_fix(w, fixes), takes_dir / "images", work, settings.caption_style)
+        if tl.duration > platform.max_seconds:
+            log.warning("  %s: %.1fs is over the %ds limit for %s", platform.key, tl.duration,
+                        platform.max_seconds, platform.name)
+        ass = build_ass(tl.words, platform, settings.caption_style, tl.texts, style,
+                        style.captions.keyword_color) if settings.captions else None
+        out = out_dir / f"{name}_{platform.key}.mp4"
+        shots = sum(len(c.shots) or 1 for c in tl.clips)
+        log.info("  rendering %s (%.1fs, %d shots, %d popups) -> %s", platform.name, tl.duration, shots,
+                 len(tl.popups), out.name)
+        if not report_extra:
+            report_extra = _timeline_report(tl, zooms)
+            for n in tl.notes:
+                log.info("  %s", n)
+        render(tl.clips, platform, out, work, ass, settings.font_file, settings.encoder, tl.popups)
         shutil.rmtree(work, ignore_errors=True)
         outputs.append(out)
     shutil.rmtree(work_root, ignore_errors=True)
+    if report_extra:
+        with (out_dir / "report.md").open("a", encoding="utf-8") as f:
+            f.write("\n\n" + "\n".join(report_extra) + "\n")
     return outputs
+
+
+def _ts(t: float) -> str:
+    return f"{int(t // 60)}:{t % 60:04.1f}"
+
+
+def _timeline_report(tl, zooms: dict[Path, float]) -> list[str]:
+    lines = ["## On screen", ""]
+    for o in tl.texts:
+        label = {"hook": "Title", "list": "List label", "name": "Name card"}[o.kind]
+        lines.append(f"- {_ts(o.start)}–{_ts(o.end)} {label}: {o.text}" + (f" / {o.subtitle}" if o.subtitle else ""))
+    for p in tl.popups:
+        lines.append(f"- {_ts(p.start)}–{_ts(p.end)} Popup: {p.path.stem.split('_', 1)[-1]}")
+    lines += [f"- {n}" for n in tl.notes]
+    if zooms:
+        lines.append("- framing zoom per take: " + ", ".join(f"{s.name} {z:.2f}x" for s, z in zooms.items()))
+    lines.append("")
+    lines.append("Popup images are in the takes folder's `images/`: replace one with your own image (same name), "
+                 "or add the term to `popups.exclude` in style.toml.")
+    if tl.credits:
+        lines += ["", "## Image credits (paste into the post description)", ""]
+        for c in tl.credits:
+            who = f" by {c['creator']}" if c.get("creator") else ""
+            title = f"\"{c['title']}\"" if c.get("title") else c.get("term", "")
+            lines.append(f"- {c.get('term')}: {title}{who}, {c.get('license', '')}, {c.get('source', '')} "
+                         f"{c.get('url', '')}".rstrip())
+    return lines
