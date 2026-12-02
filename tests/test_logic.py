@@ -84,6 +84,93 @@ def test_later_take_wins_tie():
     assert build_plan("p", list(takes), takes).sentences[0].chosen == "b.mp4"
 
 
+def test_abandoned_take_joins_its_retake_despite_spelling_variant():
+    takes = {
+        "a.mov": tr("Topical retinone is super pre..."),
+        "b.mov": tr("Topical retinoin is very frequently prescribed, and it is retinoic acid."),
+        "c.mov": tr("Topical retinoin is very frequently prescribed, and it is the active molecule."),
+    }
+    plan = build_plan("p", list(takes), takes)
+    assert len(plan.sentences) == 1
+    assert plan.sentences[0].chosen != "a.mov"
+    assert "trailed off / unfinished" in next(t for t in plan.sentences[0].takes if t.file == "a.mov").notes
+
+
+def test_finished_take_beats_shorter_abandoned_ones():
+    takes = {
+        "a.mov": tr("It has great data and efficacy for..."),
+        "b.mov": tr("It has great data for..."),
+        "c.mov": tr("It has great data for acne and fine lines. However, sunlight inactivates it."),
+    }
+    plan = build_plan("p", list(takes), takes)
+    assert [s.chosen for s in plan.sentences] == ["c.mov"]
+
+
+def test_later_reworded_take_is_the_reference():
+    takes = {
+        "a.mov": tr("Topical retinoin is often prescribed, and it is retinoic acid."),
+        "b.mov": tr("Topical retinoin is often prescribed, and it is the molecule retinoic acid, which is active."),
+    }
+    plan = build_plan("p", list(takes), takes)
+    assert plan.sentences[0].chosen == "b.mov"
+
+
+def test_short_pickup_does_not_become_reference():
+    takes = {
+        "a.mov": tr("The last one is tazarotene. It is very potent. It works for acne and is used for psoriasis."),
+        "b.mov": tr("It works well for acne and is used for psoriasis."),
+    }
+    plan = build_plan("p", list(takes), takes)
+    assert plan.sentences[0].chosen == "a.mov"
+
+
+def test_restart_at_top_of_take_drops_whole_abandoned_opening():
+    toks = tokens("Although it can work, it can work well for acne")
+    drop, _ = find_restarts(toks)
+    assert [t for i, t in enumerate(toks) if i not in drop] == ["it", "can", "work", "well", "for", "acne"]
+
+
+def test_later_pickup_replaces_ending_of_full_take():
+    from socialseditor.choose import chosen_files, overlap_drops
+
+    full = tr("The last one is tazarotene. It is very potent. "
+              "It works well for acne, and is used for psoriasis and topical precancers.")
+    pick = tr("Although it works, it works well for acne, and is used for psoriasis and precancers.")
+    takes = {"a.mov": full, "b.mov": pick}
+    plan = build_plan("p", list(takes), takes)
+    s = plan.sentences[0]
+    assert (s.chosen, s.pickup) == ("a.mov", "b.mov")
+    assert chosen_files(plan) == ["a.mov", "b.mov"]
+    (drop_a, _), (drop_b, _) = overlap_drops([("a.mov", full), ("b.mov", pick)])
+    kept_a = [w.text for i, w in enumerate(full.words) if i not in drop_a]
+    assert kept_a[-1] == "potent."
+
+
+def test_earlier_partial_take_is_not_a_pickup():
+    takes = {
+        "a.mov": tr("It works well for acne, and is used for psoriasis."),
+        "b.mov": tr("The last one is tazarotene. It is very potent. It works well for acne, and is used for psoriasis."),
+    }
+    assert build_plan("p", list(takes), takes).sentences[0].pickup is None
+
+
+def test_only_abandoned_takes_are_skipped():
+    takes = {"a.mov": tr("Here is the intro."), "b.mov": tr("And another thing that...")}
+    plan = build_plan("p", list(takes), takes)
+    assert [s.chosen for s in plan.sentences] == ["a.mov"]
+    assert [s["file"] for s in plan.skipped] == ["b.mov"]
+
+
+def test_repeated_line_across_takes_is_cut_once():
+    from socialseditor.choose import overlap_drops
+
+    a = tr("The first one is retinol. It is not as potent as other formulations.")
+    b = tr("Retinol is not as potent as other retinoids because it must be converted first.")
+    (drop_a, notes_a), (drop_b, _) = overlap_drops([("a", a), ("b", b)])
+    assert [a.words[i].text for i in sorted(drop_a)] == "It is not as potent as other formulations.".split()
+    assert drop_b == set() and notes_a
+
+
 # --- cuts ---------------------------------------------------------------------------
 
 NO_AUDIO = CutSettings(refine_with_audio=False)
@@ -169,6 +256,48 @@ def test_caption_chunks_break_at_sentences_and_punctuation():
              for i, w in enumerate("One two, three four five six seven".split())]
     chunks = [[w.text for w in c] for c in chunk_words(words, CaptionStyle(max_words=3))]
     assert chunks == [["One", "two,"], ["three", "four"], ["five", "six", "seven"]]
+
+
+def test_caption_fragments_are_rejoined():
+    from socialseditor.captions import merge_fragments
+
+    pieces = ["an", "over", "-the", "-counter", "0", ".1%", "form"]
+    words = [TimedWord(t, i * 0.2, i * 0.2 + 0.15, 0) for i, t in enumerate(pieces)]
+    assert [w.text for w in merge_fragments(words)] == ["an", "over-the-counter", "0.1%", "form"]
+
+
+def test_vocab_file_and_flag_are_merged(tmp_path):
+    from socialseditor.pipeline import load_vocab
+
+    (tmp_path / "vocab.txt").write_text("tretinoin\nadapalene, Tazarotene\n", encoding="utf-8-sig")
+    assert load_vocab(tmp_path, ["tazarotene", "retinaldehyde"]) == \
+        ["tazarotene", "retinaldehyde", "tretinoin", "adapalene"]
+
+
+def test_caption_fixes_keep_punctuation_and_case(tmp_path):
+    from socialseditor.pipeline import apply_fix, load_fixes
+
+    (tmp_path / "fixes.txt").write_text("tretinoic = retinoic\n", encoding="utf-8")
+    fixes = load_fixes(tmp_path, {"tazeroti": "tazarotene"})
+    assert apply_fix("tretinoic", fixes) == "retinoic"
+    assert apply_fix("Tazeroti.", fixes) == "Tazarotene."
+    assert apply_fix("acid,", fixes) == "acid,"
+
+
+def test_soft_word_endings_are_not_clipped():
+    import numpy as np
+
+    sr = 16000
+    audio = np.full(int(4 * sr), 1e-5, dtype=np.float32)  # very clean recording
+    n = int(1.0 * sr)
+    t = np.arange(n) / sr
+    audio[sr:2 * sr] += 0.2 * np.sin(2 * np.pi * 200 * t)  # vowel
+    tail = int(0.25 * sr)  # trailing "s"/decay ~35 dB quieter than the vowel
+    audio[2 * sr:2 * sr + tail] += 0.004 * np.sin(2 * np.pi * 3000 * np.arange(tail) / sr)
+    tr_ = Transcript("yes", [Word(1.0, 2.2, "yes", 0.9)], "en", 4.0)
+    cfg = CutSettings()
+    seg = plan_segments(tr_, audio, cfg)[0]
+    assert seg.end >= 2.25 + cfg.tail - 0.03
 
 
 def test_ass_has_one_event_per_word_and_highlight():

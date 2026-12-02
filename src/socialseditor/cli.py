@@ -11,7 +11,7 @@ from pathlib import Path
 from .captions import CaptionStyle
 from .cuts import CutSettings
 from .media import list_videos
-from .pipeline import EditSettings, LazyTranscriber, edit_project
+from .pipeline import EditSettings, LazyTranscriber, edit_project, parse_fixes
 from .platforms import PLATFORMS, parse_platforms
 
 log = logging.getLogger("socialseditor")
@@ -24,10 +24,16 @@ def _add_edit_options(p: argparse.ArgumentParser) -> None:
     g.add_argument("--no-captions", action="store_true", help="don't burn in captions")
     g.add_argument("--keep-fillers", action="store_true", help="don't cut out um/uh")
     g.add_argument("--keep-restarts", action="store_true", help="don't cut out stutters / false starts")
-    g.add_argument("--max-gap", type=float, default=0.40,
-                   help="jump-cut pauses longer than this many seconds (default 0.40; 99 disables)")
-    g.add_argument("--lead", type=float, default=0.08, help="seconds kept before each sentence")
-    g.add_argument("--tail", type=float, default=0.12, help="seconds kept after each sentence")
+    d = CutSettings()
+    g.add_argument("--max-gap", type=float, default=d.max_gap,
+                   help=f"jump-cut pauses longer than this many seconds (default {d.max_gap}; 99 disables)")
+    g.add_argument("--lead", type=float, default=d.lead,
+                   help=f"seconds kept before each sentence (default {d.lead})")
+    g.add_argument("--tail", type=float, default=d.tail,
+                   help=f"seconds kept after each sentence (default {d.tail})")
+    g.add_argument("--fix", action="append", default=[], metavar="WRONG=RIGHT",
+                   help="correct a word in the captions, e.g. --fix tretinoic=retinoic (repeatable; "
+                        "also read from fixes.txt in the takes folder)")
     g.add_argument("--caption-font", default="Arial Black", help="caption font family name")
     g.add_argument("--caption-font-file", type=Path, help="font file for --caption-font")
     g.add_argument("--caption-size", type=int, default=82)
@@ -37,6 +43,9 @@ def _add_edit_options(p: argparse.ArgumentParser) -> None:
     g.add_argument("--model", help="Whisper model (default large-v3-turbo on GPU, small.en on CPU)")
     g.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
     g.add_argument("--language", default="en", help="spoken language code, or 'auto'")
+    g.add_argument("--vocab", default="",
+                   help="comma list of words to spell exactly, e.g. drug names (also read from vocab.txt "
+                        "in the takes folder)")
 
 
 def _settings(a: argparse.Namespace) -> EditSettings:
@@ -51,6 +60,8 @@ def _settings(a: argparse.Namespace) -> EditSettings:
         model=a.model,
         device=a.device,
         language=None if a.language == "auto" else a.language,
+        vocab=[w.strip() for w in a.vocab.split(",") if w.strip()],
+        caption_fixes=parse_fixes(a.fix),
     )
 
 

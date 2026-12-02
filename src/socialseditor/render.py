@@ -10,7 +10,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .media import ffmpeg_exe, ffmpeg_major_version
+from .media import ffmpeg_exe, ffmpeg_major_version, hdr_transfer
 from .platforms import Platform
 
 log = logging.getLogger(__name__)
@@ -39,14 +39,24 @@ def default_font_file() -> Path | None:
     return next((p for p in candidates if p.exists()), None)
 
 
+def _to_sdr(transfer: str) -> str:
+    """Tone-map HDR (e.g. iPhone HLG) to normal BT.709 video. Without this, HDR footage
+    comes out grey and washed-out. Hable at 100 nits looked most natural on iPhone footage."""
+    return (
+        f"zscale=tin={transfer}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100,format=gbrpf32le,"
+        "zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,"
+    )
+
+
 def _filtergraph(clips: list[Clip], p: Platform, captions: bool) -> str:
     parts = []
     for k, c in enumerate(clips):
         d = f"{c.duration:.6f}"
+        hdr = hdr_transfer(c.source)
         parts.append(
             f"[{k}:v:0]setpts=PTS-STARTPTS,fps={p.fps},"
             f"scale={p.width}:{p.height}:force_original_aspect_ratio=increase:flags=lanczos,"
-            f"crop={p.width}:{p.height},setsar=1,format=yuv420p,"
+            f"crop={p.width}:{p.height},{_to_sdr(hdr) if hdr else ''}setsar=1,format=yuv420p,"
             f"tpad=stop_mode=clone:stop_duration=1,trim=duration={d},setpts=PTS-STARTPTS[v{k}]"
         )
         parts.append(
@@ -103,7 +113,8 @@ def render(
     else:
         cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-profile:v", "high",
                 "-level:v", "4.2"]
-    cmd += ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+    cmd += ["-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+            "-color_range", "tv", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-movflags", "+faststart", str(out_path.resolve())]
 
     log.debug("ffmpeg: %s", subprocess.list2cmdline(cmd))

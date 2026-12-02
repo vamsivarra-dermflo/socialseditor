@@ -50,6 +50,22 @@ def list_videos(folder: Path) -> list[Path]:
     return sorted(files, key=lambda p: natural_key(p.name))
 
 
+HDR_TRANSFERS = {16: "smpte2084", 18: "arib-std-b67"}  # PQ (HDR10/Dolby Vision), HLG (iPhone)
+
+
+@functools.lru_cache(maxsize=512)
+def hdr_transfer(path: Path) -> str | None:
+    """The HDR transfer function of the video, or None for normal (SDR) video."""
+    import av
+
+    try:
+        with av.open(str(path)) as c:
+            v = c.streams.video[0].codec_context
+            return HDR_TRANSFERS.get(int(v.color_trc or 0))
+    except Exception:
+        return None
+
+
 def media_duration(path: Path) -> float:
     import av
 

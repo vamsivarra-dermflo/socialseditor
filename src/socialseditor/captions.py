@@ -49,7 +49,23 @@ def _clean(word: str, upper: bool) -> str:
     return w.upper() if upper else w
 
 
+def merge_fragments(words: list[TimedWord]) -> list[TimedWord]:
+    """Whisper splits "over-the-counter" into "over" "-the" "-counter" and "0.1%" into "0" ".1%".
+    Glue such pieces back onto the previous word."""
+    out: list[TimedWord] = []
+    for w in words:
+        prev = out[-1] if out else None
+        if prev and prev.sentence == w.sentence and (
+            re.match(r"^[-.%'’]", w.text) and not w.text.startswith("...") or prev.text.endswith("-")
+        ):
+            out[-1] = TimedWord(prev.text + w.text, prev.start, w.end, prev.sentence)
+        else:
+            out.append(w)
+    return out
+
+
 def chunk_words(words: list[TimedWord], style: CaptionStyle) -> list[list[TimedWord]]:
+    words = merge_fragments(words)
     chunks: list[list[TimedWord]] = []
     cur: list[TimedWord] = []
     for w in words:

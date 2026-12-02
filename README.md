@@ -32,6 +32,8 @@ Whisper model (~1.6 GB for `large-v3-turbo` on GPU, ~0.5 GB for `small.en` on CP
 - Optional but more reliable: add a `script.txt` (one sentence per line) to the folder. Takes are then matched
   to script lines and the video follows the script order. The report lists script lines with no matching take.
   Without a script, sentence order = order you first recorded each sentence.
+- Abandoned takes (you stop mid-sentence and restart) are fine: they're detected and skipped in favour of a finished take.
+- iPhone HDR footage is converted to standard video automatically, so it won't look washed-out on social apps.
 
 ## Edit a local folder
 
@@ -66,8 +68,10 @@ Useful options (`socialseditor edit --help` for all):
 | `--no-captions` | captions on | |
 | `--caption-words` | 3 | max words on screen at once |
 | `--caption-font` / `--caption-font-file` | Arial Black | |
-| `--max-gap` | 0.40 | pauses longer than this (seconds) are jump-cut; `99` keeps all pauses |
-| `--lead` / `--tail` | 0.08 / 0.12 | breathing room kept before/after each sentence |
+| `--vocab "word, word"` | | words Whisper should spell exactly (drug names, brands). Or put them in `vocab.txt` in the takes folder |
+| `--fix wrong=right` | | correct a word in the captions only (repeatable). Or put `wrong = right` lines in `fixes.txt` in the takes folder |
+| `--max-gap` | 0.50 | pauses longer than this (seconds) are jump-cut; `99` keeps all pauses |
+| `--lead` / `--tail` | 0.12 / 0.20 | breathing room kept before/after each sentence |
 | `--keep-fillers` / `--keep-restarts` | cut | keep "um"s / false starts in |
 | `--nvenc` | x264 | encode on the GPU (faster, slightly larger files) |
 | `--model` | `large-v3-turbo` (GPU) / `small.en` (CPU) | any faster-whisper model |

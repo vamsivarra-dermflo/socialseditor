@@ -19,10 +19,10 @@ HOP = 0.01  # seconds per energy frame
 
 @dataclass
 class CutSettings:
-    lead: float = 0.08  # breath kept before the first word
-    tail: float = 0.12  # kept after the last word
-    max_gap: float = 0.40  # internal pauses longer than this get jump-cut
-    inner_pad: float = 0.06  # kept on each side of an internal cut
+    lead: float = 0.12  # kept before the first word
+    tail: float = 0.20  # kept after the last word, so it doesn't sound clipped
+    max_gap: float = 0.50  # internal pauses longer than this get jump-cut
+    inner_pad: float = 0.10  # kept on each side of an internal cut
     cut_fillers: bool = True
     cut_restarts: bool = True  # remove stutters / false starts the speaker re-said
     refine_with_audio: bool = True
@@ -55,8 +55,10 @@ def _threshold(rms: np.ndarray, speech_start: float, speech_end: float) -> float
         return None
     loud = float(np.percentile(speech, 90))
     noise = float(np.percentile(rms, 10))
-    thr = max(0.12 * loud, 2.0 * noise)
-    if loud <= 0 or thr >= 0.5 * loud:  # too noisy to tell speech from background
+    # Soft consonants and the natural fade at the end of words sit ~30 dB below the loudest
+    # speech, so "silence" must be far quieter than that, but still clearly above room noise.
+    thr = max(loud * 10 ** (-35 / 20), noise * 10 ** (10 / 20))
+    if loud <= 0 or thr >= 0.3 * loud:  # too noisy to tell speech from background
         return None
     return thr
 

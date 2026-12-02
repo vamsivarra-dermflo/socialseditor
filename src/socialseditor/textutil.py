@@ -28,11 +28,38 @@ def tokens(text: str) -> list[str]:
     return out
 
 
+def _same_word(x: str, y: str) -> bool:
+    """Exact, or a spelling variant Whisper produced for the same word (tretinone/tretinoin)."""
+    if x == y:
+        return True
+    if min(len(x), len(y)) < 5:
+        return False
+    return SequenceMatcher(None, x, y, autojunk=False).ratio() >= 0.8
+
+
+def _unify(a: list[str], b: list[str]) -> list[str]:
+    """Rewrite tokens of ``a`` that are spelling variants of a token in ``b`` to b's spelling."""
+    vocab = set(b)
+    out = []
+    for t in a:
+        if t not in vocab and len(t) >= 5:
+            t = next((v for v in vocab if _same_word(t, v)), t)
+        out.append(t)
+    return out
+
+
 def matched(a: list[str], b: list[str]) -> int:
-    """Number of tokens matched in order between a and b."""
+    """Number of tokens matched in order between a and b (tolerating spelling variants)."""
     if not a or not b:
         return 0
+    a = _unify(a, b)
     return sum(m.size for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
+
+
+def is_unfinished(text: str) -> bool:
+    """Whisper ends a transcript with '...' or a dash when the speaker trailed off mid-sentence."""
+    t = text.rstrip()
+    return t.endswith(("...", "…", "-", "—", "–"))
 
 
 def f1(a: list[str], b: list[str]) -> float:
@@ -71,8 +98,11 @@ def find_restarts(toks: list[str], max_span: int = 8, min_ratio: float = 0.6) ->
                     if seq[j : j + 2] == seq[i : i + 2]:
                         cand = seq[i:j]
                         if matched(cand, seq[j : j + len(cand) + 2]) / len(cand) >= min_ratio:
-                            dropped += items[i:j]
-                            del items[i:j]
+                            # A restart right at the top of a take abandons everything said so
+                            # far ("Although it can work, it can work well..." -> "it can work well...").
+                            start = 0 if i <= 2 else i
+                            dropped += items[start:j]
+                            del items[start:j]
                             changed = True
                             break
             if changed:

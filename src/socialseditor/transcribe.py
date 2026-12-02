@@ -106,23 +106,25 @@ class Transcriber:
         log.info("Loading Whisper model %s on %s (%s)", self.model_name, device, compute_type)
         self.model = WhisperModel(self.model_name, device=device, compute_type=compute_type)
 
-    def transcribe(self, path: Path) -> Transcript:
+    def transcribe(self, path: Path, vocab: list[str] | tuple = ()) -> Transcript:
         try:
-            return self._transcribe(path)
+            return self._transcribe(path, vocab)
         except RuntimeError as e:
             msg = str(e).lower()
             if self.device == "cuda" and any(k in msg for k in ("cublas", "cudnn", "cuda")):
                 log.warning("GPU transcription failed (%s); falling back to CPU.", e)
                 self._load("cpu", None)
-                return self._transcribe(path)
+                return self._transcribe(path, vocab)
             raise
 
-    def _transcribe(self, path: Path) -> Transcript:
+    def _transcribe(self, path: Path, vocab: list[str] | tuple = ()) -> Transcript:
+        # Listing tricky words (drug names, brands, jargon) in the prompt makes Whisper spell them right.
+        prompt = DISFLUENT_PROMPT + (f" Terms: {', '.join(vocab)}." if vocab else "")
         segments, info = self.model.transcribe(
             str(path),
             language=self.language,
             word_timestamps=True,
-            initial_prompt=DISFLUENT_PROMPT,
+            initial_prompt=prompt,
             condition_on_previous_text=False,
             beam_size=5,
         )
@@ -145,19 +147,22 @@ def app_home() -> Path:
 
 
 def transcribe_cached(transcriber_factory, path: Path, model_key: str = "default",
-                      cache_dir: Path | None = None) -> Transcript:
+                      cache_dir: Path | None = None, vocab: list[str] | tuple = ()) -> Transcript:
     """Transcribe ``path`` unless a cached transcript for identical content exists.
 
     ``transcriber_factory`` is a zero-arg callable so the model is only loaded if needed.
-    The cache is keyed by file content, so it survives renames, re-downloads and new output folders.
+    The cache is keyed by file content (and model + vocabulary), so it survives renames,
+    re-downloads and new output folders.
     """
     cache_dir = cache_dir or app_home() / "cache" / "transcripts"
     cache_dir.mkdir(parents=True, exist_ok=True)
     safe_model = "".join(c if c.isalnum() or c in "-." else "_" for c in model_key)
+    if vocab:
+        safe_model += "-v" + hashlib.sha1("|".join(vocab).encode()).hexdigest()[:8]
     cache_file = cache_dir / f"{file_fingerprint(path)}.{safe_model}.v{CACHE_VERSION}.json"
     if cache_file.exists():
         log.info("    (cached transcript)")
         return Transcript.from_json(json.loads(cache_file.read_text(encoding="utf-8-sig")))
-    tr = transcriber_factory().transcribe(path)
+    tr = transcriber_factory().transcribe(path, vocab)
     cache_file.write_text(json.dumps(tr.to_json(), indent=1), encoding="utf-8")
     return tr
