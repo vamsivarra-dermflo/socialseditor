@@ -312,7 +312,6 @@ def _popup_box(tl: Timeline, t0: float, t1: float, platform: Platform, style: St
                faces: dict[Path, Face], cs: CaptionStyle) -> tuple[float, float, int, float] | None:
     """Where a popup card goes: beside the face, on the side with more room."""
     W = platform.width
-    margin = 36
     lefts, rights, eyes = [], [], []
     t = 0.0
     for clip in tl.clips:
@@ -332,11 +331,13 @@ def _popup_box(tl: Timeline, t0: float, t1: float, platform: Platform, style: St
         left_space = right_space = W * 0.3
         eye = platform.height * style.framing.eye_line
         face_w = W * 0.4
-    right = right_space >= left_space
+    pc = style.popups
+    right = right_space - pc.right_extra >= left_space
+    margin = pc.side_margin + (pc.right_extra if right else 0)
     space = right_space if right else left_space
-    # Big enough to read: may overlap the edge of the face a little (it's on screen briefly),
-    # but sits at shoulder height so it never covers the eyes.
-    width = int(min(style.popups.width, max(space + face_w * 0.15 - margin, 300)))
+    # Fits between the frame edge (with margin) and your face, overlapping it by at most a
+    # sliver; sits at shoulder height so it never covers the eyes.
+    width = int(min(pc.width, max(space + face_w * 0.05 - margin, 240)))
     shadow = 18  # make_card adds this around the card
     top_limit = style.list.margin_top + style.list.size * 1.6
     bottom_limit = _caption_top(platform, cs) - 20

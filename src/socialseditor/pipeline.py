@@ -196,15 +196,16 @@ def edit_project(
     outputs = []
     report_extra: list[str] = []
     for platform in settings.platforms:
-        zooms = base_zooms(faces, platform.width, platform.height, style.framing)
+        pstyle = style.for_platform(platform.key)
+        zooms = base_zooms(faces, platform.width, platform.height, pstyle.framing)
         work = work_root / platform.key
-        tl = build_timeline(pieces, platform, style, settings.cuts, faces, zooms, vocab,
+        tl = build_timeline(pieces, platform, pstyle, settings.cuts, faces, zooms, vocab,
                             lambda w: apply_fix(w, fixes), takes_dir / "images", work, settings.caption_style)
         if tl.duration > platform.max_seconds:
             log.warning("  %s: %.1fs is over the %ds limit for %s", platform.key, tl.duration,
                         platform.max_seconds, platform.name)
-        ass = build_ass(tl.words, platform, settings.caption_style, tl.texts, style,
-                        style.captions.keyword_color) if settings.captions else None
+        ass = build_ass(tl.words, platform, settings.caption_style, tl.texts, pstyle,
+                        pstyle.captions.keyword_color) if settings.captions else None
         out = out_dir / f"{name}_{platform.key}.mp4"
         shots = sum(len(c.shots) or 1 for c in tl.clips)
         log.info("  rendering %s (%.1fs, %d shots, %d popups) -> %s", platform.name, tl.duration, shots,

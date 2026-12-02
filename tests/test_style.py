@@ -33,6 +33,36 @@ def test_style_files_layer(tmp_path):
     assert s.popups.min_gap == Style().popups.min_gap
 
 
+def test_platform_overrides_layer_on_builtin_defaults(tmp_path):
+    f = tmp_path / "s.toml"
+    f.write_text("[platform.tiktok.list]\ncolor = \"FF0000\"\n[hook]\nsize = 60\n", encoding="utf-8")
+    s = load_style(f)
+    tt = s.for_platform("tiktok")
+    assert tt.list.color == "FF0000"  # your override
+    assert tt.list.margin_top == 360  # built-in TikTok default kept
+    assert tt.hook.size == 60  # base setting applies everywhere
+    assert s.for_platform("reels").list.color == Style().list.color
+    assert s.for_platform("square").list.margin_top == Style().list.margin_top
+
+
+def test_popups_keep_clear_of_frame_edges():
+    from socialseditor.layout import Timeline, _popup_box
+    from socialseditor.captions import CaptionStyle
+    from socialseditor.render import Clip, Shot
+
+    style = Style().for_platform("tiktok")
+    face = Face(2160, 3840, 0.35, 0.23, 0.30, 0.24, 0.5, 0.32)
+    crop = crop_for(face, 1080, 1920, 1.25, style.framing.eye_line)
+    tl = Timeline([Clip(Path("a"), 0, 5, [Shot(0, 5, crop)])], [])
+    x, y, width, _ = _popup_box(tl, 1, 3, TIKTOK, style, {Path("a"): face}, CaptionStyle())
+    shadow = 18
+    left, right = x + shadow, x + shadow + width
+    assert left >= style.popups.side_margin - 1
+    assert TIKTOK.width - right >= style.popups.side_margin - 1
+    if right > TIKTOK.width / 2:  # right side: also clears TikTok's buttons
+        assert TIKTOK.width - right >= style.popups.side_margin + style.popups.right_extra - 1
+
+
 # --- keywords & lists -------------------------------------------------------------------
 
 def test_keyword_matching_is_strict_but_allows_slips():

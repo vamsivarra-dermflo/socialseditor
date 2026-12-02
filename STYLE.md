@@ -77,13 +77,22 @@ and note why in the changelog at the bottom.
 
 ## Safe zones (1080×1920)
 
+Each app covers different parts of the screen, so these differ per platform. Override any
+setting for one platform in style.toml, e.g. `[platform.tiktok.list] margin_top = 380`.
+Built-in platform defaults are in `PLATFORM_DEFAULTS` in
+[`style.py`](src/socialseditor/style.py).
+
 ```
- 0-200     app top bar          -> keep clear
- 200-330   title / list label
- ~450-1050 you (eyes at ~640)   -> popups beside you, at shoulder height
- ~1050-1180 name card
- ~1180-1290 captions
- 1290-1920 app description + buttons -> keep clear
+                      TikTok              Reels / Shorts
+ app top bar          0-~340 (tabs,       0-~250
+                      search, related)
+ title / list label   from 360            from 270
+ your eyes            ~37% down (710)     ~33% down (640)
+ popups               beside you at shoulder height, 72 px from the edges
+                      (+50 px right on TikTok, +30 on Reels/Shorts, for the buttons)
+ name card            just above the captions
+ captions             baseline 640 px     600 / 560 px from the bottom
+ app description + buttons: bottom ~30% -> keep clear
 ```
 
 ## Changelog
@@ -92,3 +101,6 @@ and note why in the changelog at the bottom.
   popups, keyword captions.
 - v2 (2026-12-01): popups aren't just molecules: product/object photos first, everyday
   "picturable" words get popups too, density raised (every ~2.5 s, up to 14).
+- v3 (2026-12-01): per-platform tuning. TikTok: title/labels moved below its taller top bar
+  (360 px) and you're framed slightly lower (eyes at 37%). Popups keep 72 px from the frame
+  edges (more on the right, where the buttons are) and overlap your face at most a sliver.

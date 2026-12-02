@@ -7,6 +7,7 @@ one video. See STYLE.md for what each rule is for.
 
 from __future__ import annotations
 
+import copy
 import logging
 from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
@@ -69,6 +70,8 @@ class Popups:
     min_gap: float = 2.5  # seconds between popups (start to start)
     max_count: int = 14
     width: int = 420  # max card width in px (shrinks to fit beside your face)
+    side_margin: int = 72  # gap between a card and the left/right edge of the frame
+    right_extra: int = 0  # extra gap on the right (apps put their like/comment buttons there)
     # Where images come from, in order. openverse = openly licensed photos (products, objects),
     # pubchem = chemical structures, wikipedia = the article's lead image (hand-picked to
     # represent the topic, so best for everyday concepts).
@@ -97,6 +100,41 @@ class Style:
     branding: Branding = field(default_factory=Branding)
     popups: Popups = field(default_factory=Popups)
     captions: CaptionLook = field(default_factory=CaptionLook)
+    # Per-platform overrides of any setting above, e.g. [platform.tiktok.list] margin_top = 360.
+    # Each app covers different parts of the screen with its own buttons and text.
+    platform: dict = field(default_factory=lambda: copy.deepcopy(PLATFORM_DEFAULTS))
+
+    def for_platform(self, key: str) -> "Style":
+        """This style with the platform's overrides applied."""
+        s = copy.deepcopy(self)
+        overrides = s.platform.get(key) or {}
+        s.platform = {}
+        _apply(s, overrides, f"[platform.{key}]")
+        return s
+
+
+# Built-in per-platform tuning (your style.toml can override any of it).
+PLATFORM_DEFAULTS: dict = {
+    # TikTok's top bar (tabs, search, "related" suggestions) reaches lower than other apps',
+    # so top text moves down, and you're framed a little lower to leave it room.
+    "tiktok": {
+        "hook": {"margin_top": 360},
+        "list": {"margin_top": 360},
+        "framing": {"eye_line": 0.37},
+        "popups": {"right_extra": 50},
+    },
+    "reels": {"hook": {"margin_top": 270}, "list": {"margin_top": 270}, "popups": {"right_extra": 30}},
+    "shorts": {"hook": {"margin_top": 270}, "list": {"margin_top": 270}, "popups": {"right_extra": 30}},
+}
+
+
+def _merge(base: dict, extra: dict) -> dict:
+    for k, v in extra.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _merge(base[k], v)
+        else:
+            base[k] = v
+    return base
 
 
 def _apply(obj, data: dict, where: str) -> None:
@@ -106,6 +144,9 @@ def _apply(obj, data: dict, where: str) -> None:
             log.warning("%s: unknown style setting %r (ignored)", where, key)
             continue
         current = getattr(obj, key)
+        if key == "platform" and isinstance(current, dict) and isinstance(value, dict):
+            _merge(current, value)  # keep built-in platform defaults you didn't override
+            continue
         if is_dataclass(current):
             if isinstance(value, dict):
                 _apply(current, value, f"{where} [{key}]")
